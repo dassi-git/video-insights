@@ -8,6 +8,7 @@ import openai
 from pydantic import BaseModel, ConfigDict, Field
 
 from .analyze import ask_model
+from .detect import Detection, count_by_name, detect_objects
 from .frames import resize_to_max, to_jpeg
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
@@ -40,6 +41,12 @@ something damaged, blocked or unsafe, or anything else unusual. Say where it is.
 
 Report only what is visible. Write all text fields in {language}."""
 
+COUNTS_NOTE = """
+
+An object detector counted these objects exactly: {counts}. For these object types, \
+use these numbers in objects and insights instead of counting yourself. \
+Count other objects yourself."""
+
 
 def load_image(path: str, max_side: int = 1536) -> np.ndarray:
     """Read an image as BGR. np.fromfile + imdecode also works with non-English paths on Windows."""
@@ -50,18 +57,28 @@ def load_image(path: str, max_side: int = 1536) -> np.ndarray:
     return resize_to_max(image, max_side)
 
 
-def build_image_content(image: np.ndarray, language: str) -> list[dict]:
+def build_image_content(image: np.ndarray, language: str, counts: dict[str, int] | None = None) -> list[dict]:
     data = base64.standard_b64encode(to_jpeg(image)).decode("utf-8")
+    text = INSTRUCTIONS.format(language=language)
+    if counts:
+        text += COUNTS_NOTE.format(counts=", ".join(f"{name}: {n}" for name, n in counts.items()))
     return [
         # One image, so "high" detail is affordable and lets the model read small text.
         {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}", "detail": "high"}},
-        {"type": "text", "text": INSTRUCTIONS.format(language=language)},
+        {"type": "text", "text": text},
     ]
 
 
 def analyze_image(
-    path: str, language: str = "Hebrew", client: openai.OpenAI | None = None
-) -> tuple[ImageReport, np.ndarray]:
+    path: str,
+    language: str = "Hebrew",
+    client: openai.OpenAI | None = None,
+    use_detector: bool = False,
+) -> tuple[ImageReport, np.ndarray, list[Detection]]:
+    """Analyze one image. With use_detector, a local YOLO model counts the objects first
+    and the vision model is told to use its counts. Returns the report, the loaded image
+    and the detections (empty without the detector)."""
     image = load_image(path)
-    report = ask_model(build_image_content(image, language), ImageReport, client)
-    return report, image
+    detections = detect_objects(image) if use_detector else []
+    content = build_image_content(image, language, count_by_name(detections))
+    return ask_model(content, ImageReport, client), image, detections

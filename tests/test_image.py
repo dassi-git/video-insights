@@ -55,10 +55,11 @@ def test_image_request_has_one_image_then_instructions(image_path):
 
 def test_analyze_image_returns_report(image_path):
     client = FakeClient(SAMPLE)
-    report, image = analyze_image(image_path, client=client)
+    report, image, detections = analyze_image(image_path, client=client)
     assert report.text_in_image == ["OPEN"]
     assert client.last_request["response_format"] is ImageReport
     assert image.shape[0] == 1536
+    assert detections == []  # the detector is off by default
 
 
 def test_analyze_image_refusal(image_path):

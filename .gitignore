@@ -9,3 +9,7 @@ __pycache__/
 !docs/demo.webm
 docs/_raw/
 reports/
+
+# YOLO weights (downloaded on first use) and ultralytics output
+*.pt
+runs/

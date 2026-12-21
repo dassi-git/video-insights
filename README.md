@@ -1,6 +1,6 @@
 # Video Insights
 
-Turns a video into a structured report: a summary, scenes with time ranges, the main objects and when they first appear, key moments, and text visible on screen. Also analyzes a single image: what it shows, the objects in it, its text, and insights someone could act on.
+Turns a video into a structured report: a summary, scenes with time ranges, the main objects and when they first appear, key moments, and text visible on screen. Also analyzes a single image: what it shows, the objects in it, its text, and insights someone could act on, with exact object counts from a local YOLO detector.
 
 ![Demo: uploading a video and getting the report](docs/demo.gif)
 
@@ -24,7 +24,17 @@ The **Image** tab (or `python cli.py photo.jpg`) analyzes one image. The image i
 
 ![The Image tab: a shelf with one empty slot](docs/image_demo.png)
 
-**Known limitation:** counts from the vision model are not always exact. In the screenshot above it counts 5 tea boxes instead of 6, and on other runs it has miscounted other rows. Use the counts as an estimate; exact counting would need a dedicated detection model.
+### Exact counts with a local YOLO detector
+
+Counts from the vision model alone are not always exact: in the screenshot above it counts 5 tea boxes instead of 6, and on other runs it miscounted other rows. A general vision model describes the scene well, but it does not locate each object one by one.
+
+So the image analysis can first run **YOLO11n** (Ultralytics, pretrained on COCO) locally, on the CPU:
+
+1. The detector finds each object with a box and a confidence score (above 0.4), and the objects are counted by type.
+2. The counts are added to the instructions: the vision model is told to use these numbers for these object types, and to count other objects itself.
+3. The web page shows the counts and the image with the boxes drawn on it (OpenCV).
+
+Each model does what it is good at: YOLO locates and counts, the vision model understands the scene and suggests what to do. The detector knows only the 80 COCO object types (bottle, cup, chair, car, person, ...), so it does not help with objects outside them, such as the drawn boxes of the synthetic shelf. The weights (yolo11n.pt, 5.6 MB) are downloaded on first use. Ultralytics is licensed under AGPL-3.0.
 
 ## Setup
 
@@ -43,6 +53,7 @@ python app.py                                   # web interface at http://127.0.
 python cli.py my_video.mp4 --out report.json    # command line
 python cli.py my_video.mp4 --every 2 --max-frames 10 --language English
 python cli.py photo.jpg --language English      # a single image
+python cli.py photo.jpg --detect                 # count objects with YOLO first
 ```
 
 ## Example output
@@ -63,7 +74,7 @@ python cli.py photo.jpg --language English      # a single image
 pytest
 ```
 
-The tests build synthetic videos (colored scenes, and a light that flashes inside a scene) and a synthetic image in a folder with a Hebrew name, and check sampling, scene and change detection, frame selection, image loading and the requests sent to the model. The API call is replaced with a fake client, so the tests need no key or network.
+The tests build synthetic videos (colored scenes, and a light that flashes inside a scene) and a synthetic image in a folder with a Hebrew name, and check sampling, scene and change detection, frame selection, image loading, the detector integration and the requests sent to the model. The API call and the YOLO model are replaced with fakes, so the tests need no key, no weights and no network.
 
 ## Samples and demo recording
 
@@ -83,9 +94,10 @@ python scripts/screenshot_image.py    # analyzes the shelf in the Image tab, sav
 | `video_insights/frames.py` | Frame sampling, scene and change detection, frame selection |
 | `video_insights/analyze.py` | Video report schema and the call to the OpenAI API |
 | `video_insights/image.py` | Image loading, image report schema and analysis |
+| `video_insights/detect.py` | Local YOLO object detection, counting and drawing boxes |
 | `cli.py` | Command-line entry point |
 | `app.py` | Gradio web interface |
-| `tests/test_pipeline.py`, `tests/test_image.py` | Tests on a synthetic video and image |
+| `tests/test_pipeline.py`, `tests/test_image.py`, `tests/test_detect.py` | Tests on a synthetic video and image, and the detector integration |
 | `samples/make_sample_video.py`, `samples/make_sample_image.py` | Build a test video and image with OpenCV |
 | `scripts/record_demo.py`, `scripts/make_gif.py` | Record the demo with Playwright and convert it to a GIF |
 | `scripts/screenshot_image.py` | Screenshot of the Image tab with Playwright |

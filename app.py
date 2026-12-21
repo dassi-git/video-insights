@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 truststore.inject_into_ssl()
 load_dotenv()  # reads OPENAI_API_KEY (and OPENAI_MODEL) from .env, if the file exists
 
-from video_insights import analyze_image, analyze_video
+from video_insights import analyze_image, analyze_video, count_by_name, draw_detections
 
 
 def run(video_path, every_seconds, max_frames, language):
@@ -26,15 +26,22 @@ def run(video_path, every_seconds, max_frames, language):
     return report.summary, gallery, report.model_dump()
 
 
-def run_image(image_path, language):
+def run_image(image_path, language, use_detector):
     if not image_path:
         raise gr.Error("Please upload an image")
     try:
-        report, _ = analyze_image(image_path, language)
+        report, image, detections = analyze_image(image_path, language, use_detector=use_detector)
+    except ImportError:
+        raise gr.Error("The detector needs ultralytics: pip install ultralytics")
     except Exception as e:  # shown to the user in the page
         raise gr.Error(str(e))
     insights = "\n".join(f"• {item}" for item in report.insights)
-    return report.summary, insights, report.model_dump()
+    if use_detector:
+        counts = ", ".join(f"{name}: {n}" for name, n in count_by_name(detections).items()) or "nothing detected"
+        boxes = cv2.cvtColor(draw_detections(image, detections), cv2.COLOR_BGR2RGB)
+    else:
+        counts, boxes = "", None
+    return report.summary, insights, counts, boxes, report.model_dump()
 
 
 with gr.Blocks(title="Video Insights") as demo:
@@ -57,12 +64,19 @@ with gr.Blocks(title="Video Insights") as demo:
             with gr.Column():
                 image = gr.Image(label="Image", type="filepath", format="png")  # png: no lossy re-encoding of the upload
                 image_language = gr.Dropdown(["Hebrew", "English"], value="Hebrew", label="Report language")
+                use_detector = gr.Checkbox(value=True, label="Count objects with a local YOLO detector")
                 image_button = gr.Button("Analyze image", variant="primary")
             with gr.Column():
                 image_summary = gr.Textbox(label="Summary", lines=3)
                 image_insights = gr.Textbox(label="Insights", lines=4)
+                image_counts = gr.Textbox(label="Detector counts", lines=1)
+                image_boxes = gr.Image(label="Detected objects")
                 image_report = gr.JSON(label="Full report")
-        image_button.click(run_image, [image, image_language], [image_summary, image_insights, image_report])
+        image_button.click(
+            run_image,
+            [image, image_language, use_detector],
+            [image_summary, image_insights, image_counts, image_boxes, image_report],
+        )
 
 if __name__ == "__main__":
     demo.launch()

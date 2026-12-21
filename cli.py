@@ -1,4 +1,4 @@
-"""Command line: python cli.py video.mp4|photo.jpg [--every 1] [--max-frames 20] [--language Hebrew]"""
+"""Command line: python cli.py video.mp4|photo.jpg [--every 1] [--max-frames 20] [--language Hebrew] [--detect]"""
 
 import argparse
 import os
@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 truststore.inject_into_ssl()
 load_dotenv()  # reads OPENAI_API_KEY (and OPENAI_MODEL) from .env, if the file exists
 
-from video_insights import IMAGE_EXTENSIONS, analyze_image, analyze_video
+from video_insights import IMAGE_EXTENSIONS, analyze_image, analyze_video, count_by_name
 from video_insights.analyze import AnalysisRefused
 
 
@@ -23,15 +23,22 @@ def main() -> int:
     parser.add_argument("--max-frames", type=int, default=20)
     parser.add_argument("--language", default="Hebrew")
     parser.add_argument("--out", help="write the JSON report to this file")
+    parser.add_argument("--detect", action="store_true", help="images: count objects with a local YOLO detector first")
     args = parser.parse_args()
 
     try:
         if os.path.splitext(args.path)[1].lower() in IMAGE_EXTENSIONS:
-            report, _ = analyze_image(args.path, args.language)
+            report, _, detections = analyze_image(args.path, args.language, use_detector=args.detect)
             sent = "the image"
+            if args.detect:
+                counts = count_by_name(detections)
+                print("Detector counts: " + (", ".join(f"{k}: {v}" for k, v in counts.items()) or "nothing detected"), file=sys.stderr)
         else:
             report, frames = analyze_video(args.path, args.every, args.max_frames, args.language)
             sent = f"{len(frames)} frames"
+    except ImportError:
+        print("Error: --detect needs ultralytics: pip install ultralytics", file=sys.stderr)
+        return 1
     except (ValueError, AnalysisRefused, RuntimeError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
