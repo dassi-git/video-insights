@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+*.mp4
+*.avi
+*.mov
+*.webm
+!docs/demo.webm
+docs/_raw/
+reports/
