@@ -1,4 +1,4 @@
-"""Web interface: upload a video, see the key frames and the report."""
+"""Web interface: upload a video or an image and get a structured report."""
 
 import cv2
 import gradio as gr
@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 truststore.inject_into_ssl()
 load_dotenv()  # reads OPENAI_API_KEY (and OPENAI_MODEL) from .env, if the file exists
 
-from video_insights import analyze_video
+from video_insights import analyze_image, analyze_video
 
 
 def run(video_path, every_seconds, max_frames, language):
@@ -26,20 +26,43 @@ def run(video_path, every_seconds, max_frames, language):
     return report.summary, gallery, report.model_dump()
 
 
+def run_image(image_path, language):
+    if not image_path:
+        raise gr.Error("Please upload an image")
+    try:
+        report, _ = analyze_image(image_path, language)
+    except Exception as e:  # shown to the user in the page
+        raise gr.Error(str(e))
+    insights = "\n".join(f"• {item}" for item in report.insights)
+    return report.summary, insights, report.model_dump()
+
+
 with gr.Blocks(title="Video Insights") as demo:
-    gr.Markdown("# Video Insights\nUpload a short video and get a structured report of what happens in it.")
-    with gr.Row():
-        with gr.Column():
-            video = gr.Video(label="Video")
-            every = gr.Slider(0.5, 5, value=1, step=0.5, label="Seconds between sampled frames")
-            max_frames = gr.Slider(4, 40, value=20, step=1, label="Max frames sent to the model")
-            language = gr.Dropdown(["Hebrew", "English"], value="Hebrew", label="Report language")
-            button = gr.Button("Analyze", variant="primary")
-        with gr.Column():
-            summary = gr.Textbox(label="Summary", lines=4)
-            gallery = gr.Gallery(label="Key frames (scene starts, scene ends and changes)", columns=4)
-            report = gr.JSON(label="Full report")
-    button.click(run, [video, every, max_frames, language], [summary, gallery, report])
+    gr.Markdown("# Video Insights\nUpload a short video or an image and get a structured report of what it shows.")
+    with gr.Tab("Video"):
+        with gr.Row():
+            with gr.Column():
+                video = gr.Video(label="Video")
+                every = gr.Slider(0.5, 5, value=1, step=0.5, label="Seconds between sampled frames")
+                max_frames = gr.Slider(4, 40, value=20, step=1, label="Max frames sent to the model")
+                language = gr.Dropdown(["Hebrew", "English"], value="Hebrew", label="Report language")
+                button = gr.Button("Analyze", variant="primary")
+            with gr.Column():
+                summary = gr.Textbox(label="Summary", lines=4)
+                gallery = gr.Gallery(label="Key frames (scene starts, scene ends and changes)", columns=4)
+                report = gr.JSON(label="Full report")
+        button.click(run, [video, every, max_frames, language], [summary, gallery, report])
+    with gr.Tab("Image"):
+        with gr.Row():
+            with gr.Column():
+                image = gr.Image(label="Image", type="filepath", format="png")  # png: no lossy re-encoding of the upload
+                image_language = gr.Dropdown(["Hebrew", "English"], value="Hebrew", label="Report language")
+                image_button = gr.Button("Analyze image", variant="primary")
+            with gr.Column():
+                image_summary = gr.Textbox(label="Summary", lines=3)
+                image_insights = gr.Textbox(label="Insights", lines=4)
+                image_report = gr.JSON(label="Full report")
+        image_button.click(run_image, [image, image_language], [image_summary, image_insights, image_report])
 
 if __name__ == "__main__":
     demo.launch()

@@ -61,7 +61,7 @@ def main() -> int:
             )
             page = context.new_page()
             page.goto(URL)
-            page.get_by_role("button", name="Analyze").wait_for()
+            page.get_by_role("button", name="Analyze", exact=True).wait_for()
             page.wait_for_timeout(1500)
 
             page.locator("input[type=file]").first.set_input_files(str(VIDEO))
@@ -72,7 +72,7 @@ def main() -> int:
             page.get_by_role("option", name="English").click()
             page.wait_for_timeout(1000)
 
-            page.get_by_role("button", name="Analyze").click()
+            page.get_by_role("button", name="Analyze", exact=True).click()
             # The summary box fills in when the analysis is done.
             page.wait_for_function(
                 "() => [...document.querySelectorAll('textarea')].some(t => t.value.trim().length > 0)",

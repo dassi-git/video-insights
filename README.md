@@ -1,6 +1,6 @@
 # Video Insights
 
-Turns a video into a structured report: a summary, scenes with time ranges, the main objects and when they first appear, key moments, and text visible on screen.
+Turns a video into a structured report: a summary, scenes with time ranges, the main objects and when they first appear, key moments, and text visible on screen. Also analyzes a single image: what it shows, the objects in it, its text, and insights someone could act on.
 
 ![Demo: uploading a video and getting the report](docs/demo.gif)
 
@@ -18,6 +18,14 @@ Turns a video into a structured report: a summary, scenes with time ranges, the 
 video ──► OpenCV sampling ──► scene + change detection ──► key frames ──► GPT ──► JSON report
 ```
 
+## Images
+
+The **Image** tab (or `python cli.py photo.jpg`) analyzes one image. The image is loaded with OpenCV (with `np.fromfile` + `imdecode`, so paths with non-English characters work on Windows), resized to 1536px and sent once at high detail, so the model can read small text. The report has a summary, objects with a count and a position, the text in the image, and **insights**: the model is asked to compare similar things (rows, groups, repeated items) and point out where the pattern breaks, such as an empty spot on a shelf.
+
+![The Image tab: a shelf with one empty slot](docs/image_demo.png)
+
+**Known limitation:** counts from the vision model are not always exact. In the screenshot above it counts 5 tea boxes instead of 6, and on other runs it has miscounted other rows. Use the counts as an estimate; exact counting would need a dedicated detection model.
+
 ## Setup
 
 ```bash
@@ -34,6 +42,7 @@ Credentials: copy `.env.example` to `.env` and put your `OPENAI_API_KEY` there (
 python app.py                                   # web interface at http://127.0.0.1:7860
 python cli.py my_video.mp4 --out report.json    # command line
 python cli.py my_video.mp4 --every 2 --max-frames 10 --language English
+python cli.py photo.jpg --language English      # a single image
 ```
 
 ## Example output
@@ -54,15 +63,17 @@ python cli.py my_video.mp4 --every 2 --max-frames 10 --language English
 pytest
 ```
 
-The tests build synthetic videos (colored scenes, and a light that flashes inside a scene) and check sampling, scene and change detection, frame selection and the request sent to the model. The API call is replaced with a fake client, so the tests need no key or network.
+The tests build synthetic videos (colored scenes, and a light that flashes inside a scene) and a synthetic image in a folder with a Hebrew name, and check sampling, scene and change detection, frame selection, image loading and the requests sent to the model. The API call is replaced with a fake client, so the tests need no key or network.
 
-## Sample video and demo recording
+## Samples and demo recording
 
 ```bash
 python samples/make_sample_video.py   # builds samples/sample.webm: 4 scenes, 20 seconds
+python samples/make_sample_image.py   # builds samples/shelf.png: a shelf with one empty slot
 pip install playwright && playwright install chromium
 python scripts/record_demo.py         # drives the web page and records docs/demo.webm
 python scripts/make_gif.py            # turns the recording into docs/demo.gif
+python scripts/screenshot_image.py    # analyzes the shelf in the Image tab, saves docs/image_demo.png
 ```
 
 ## Project layout
@@ -70,9 +81,11 @@ python scripts/make_gif.py            # turns the recording into docs/demo.gif
 | File | Purpose |
 |---|---|
 | `video_insights/frames.py` | Frame sampling, scene and change detection, frame selection |
-| `video_insights/analyze.py` | Report schema and the call to the OpenAI API |
+| `video_insights/analyze.py` | Video report schema and the call to the OpenAI API |
+| `video_insights/image.py` | Image loading, image report schema and analysis |
 | `cli.py` | Command-line entry point |
 | `app.py` | Gradio web interface |
-| `tests/test_pipeline.py` | Tests on a synthetic video |
-| `samples/make_sample_video.py` | Builds a test video with OpenCV |
+| `tests/test_pipeline.py`, `tests/test_image.py` | Tests on a synthetic video and image |
+| `samples/make_sample_video.py`, `samples/make_sample_image.py` | Build a test video and image with OpenCV |
 | `scripts/record_demo.py`, `scripts/make_gif.py` | Record the demo with Playwright and convert it to a GIF |
+| `scripts/screenshot_image.py` | Screenshot of the Image tab with Playwright |

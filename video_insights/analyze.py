@@ -80,23 +80,28 @@ def build_content(frames: list[Frame], duration: float, language: str) -> list[d
     return content
 
 
+def ask_model(content: list[dict], schema: type[BaseModel], client: openai.OpenAI | None = None):
+    """Send one request with images and get back an instance of `schema` (structured outputs)."""
+    client = client or openai.OpenAI()  # reads OPENAI_API_KEY from the environment
+    try:
+        completion = client.chat.completions.parse(
+            model=os.environ.get("OPENAI_MODEL") or DEFAULT_MODEL,
+            max_completion_tokens=8000,
+            messages=[{"role": "user", "content": content}],
+            response_format=schema,
+        )
+    except openai.LengthFinishReasonError:
+        raise RuntimeError("The report was cut off; try a smaller input")
+    message = completion.choices[0].message
+    if message.refusal:
+        raise AnalysisRefused(f"The model declined to analyze this: {message.refusal}")
+    return message.parsed
+
+
 def analyze_frames(
     frames: list[Frame],
     duration: float,
     language: str = "Hebrew",
     client: openai.OpenAI | None = None,
 ) -> VideoReport:
-    client = client or openai.OpenAI()  # reads OPENAI_API_KEY from the environment
-    try:
-        completion = client.chat.completions.parse(
-            model=os.environ.get("OPENAI_MODEL") or DEFAULT_MODEL,
-            max_completion_tokens=8000,
-            messages=[{"role": "user", "content": build_content(frames, duration, language)}],
-            response_format=VideoReport,
-        )
-    except openai.LengthFinishReasonError:
-        raise RuntimeError("The report was cut off; try a shorter video or fewer frames")
-    message = completion.choices[0].message
-    if message.refusal:
-        raise AnalysisRefused(f"The model declined to analyze this video: {message.refusal}")
-    return message.parsed
+    return ask_model(build_content(frames, duration, language), VideoReport, client)
