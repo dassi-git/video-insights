@@ -1,9 +1,13 @@
 """Frame extraction and scene-change detection with OpenCV.
 
-The video is sampled at a fixed interval. Each sampled frame is compared with
-the previous one by color histogram; a large difference marks a new scene.
-Only the first and last frame of each scene are sent to the model, which keeps
-the request small while still showing what changes inside each scene.
+The video is sampled at a fixed interval and each sampled frame is compared with
+the previous one in two ways:
+- color histogram: a large difference marks a new scene (the colors changed);
+- pixel difference: the share of pixels that changed catches smaller changes
+  inside a scene, such as something moving or a light switching on, which keep
+  the same colors and so barely move the histogram.
+The model gets the first and last frame of each scene plus the frames where
+something changed, so it can tell when each change happened.
 """
 
 from dataclasses import dataclass
@@ -17,6 +21,7 @@ class Frame:
     timestamp: float  # seconds from the start of the video
     image: np.ndarray  # BGR image, as OpenCV returns it
     scene_start: bool  # True if this frame starts a new scene
+    change: float = 0.0  # share of pixels that changed since the previous sampled frame (0-1)
 
 
 def read_video_info(path: str) -> tuple[float, float]:
@@ -45,6 +50,19 @@ def scene_difference(a: np.ndarray, b: np.ndarray) -> float:
     return cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA)
 
 
+def change_fingerprint(image: np.ndarray, width: int = 320) -> np.ndarray:
+    """Small, blurred grayscale copy: blurring hides compression noise, so only real changes count."""
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    h, w = gray.shape
+    gray = cv2.resize(gray, (width, max(1, int(h * width / w))), interpolation=cv2.INTER_AREA)
+    return cv2.GaussianBlur(gray, (5, 5), 0)
+
+
+def changed_share(a: np.ndarray, b: np.ndarray, pixel_threshold: int = 25) -> float:
+    """Share of pixels whose brightness changed by more than `pixel_threshold` (0-255)."""
+    return float((cv2.absdiff(a, b) > pixel_threshold).mean())
+
+
 def resize_to_max(image: np.ndarray, max_side: int) -> np.ndarray:
     h, w = image.shape[:2]
     scale = max_side / max(h, w)
@@ -68,6 +86,7 @@ def extract_frames(
     cap = cv2.VideoCapture(path)
     frames: list[Frame] = []
     previous_hist = None
+    previous_print = None
     index = 0
     while True:
         ok, image = cap.read()
@@ -75,12 +94,14 @@ def extract_frames(
             break
         if index % step == 0:
             hist = color_histogram(image)
+            fingerprint = change_fingerprint(image)
             is_new_scene = (
                 previous_hist is None
                 or scene_difference(previous_hist, hist) > scene_threshold
             )
-            frames.append(Frame(index / fps, resize_to_max(image, max_side), is_new_scene))
-            previous_hist = hist
+            change = 0.0 if previous_print is None else changed_share(previous_print, fingerprint)
+            frames.append(Frame(index / fps, resize_to_max(image, max_side), is_new_scene, change))
+            previous_hist, previous_print = hist, fingerprint
         index += 1
     cap.release()
     if not frames:
@@ -88,23 +109,41 @@ def extract_frames(
     return frames
 
 
-def select_key_frames(frames: list[Frame], max_frames: int = 20) -> list[Frame]:
-    """Keep the first and last frame of every scene, so changes inside a scene are visible.
+def select_key_frames(
+    frames: list[Frame],
+    max_frames: int = 20,
+    change_threshold: float = 0.0005,
+) -> list[Frame]:
+    """Choose the frames to send to the model, in time order.
 
-    If there are too many, thin them out evenly.
+    1. The first and last frame of every scene (always, thinned evenly if over budget).
+    2. Frames inside a scene where more than `change_threshold` of the pixels changed,
+       largest changes first, while there is room. The default (0.05%) catches even a
+       changing digit on a sign; raise it for videos with a moving camera.
     """
     starts = [i for i, f in enumerate(frames) if f.scene_start]
     if len(starts) < 3:
         # Few scene changes (e.g. one long shot): fall back to evenly spaced frames.
-        key = frames
-    else:
-        ends = [s - 1 for s in starts[1:]] + [len(frames) - 1]
-        indexes = sorted(set(starts) | set(ends))
-        key = [frames[i] for i in indexes]
-    if len(key) <= max_frames:
-        return key
-    positions = np.linspace(0, len(key) - 1, max_frames).round().astype(int)
-    return [key[i] for i in positions]
+        chosen = list(range(len(frames)))
+        if len(chosen) > max_frames:
+            positions = np.linspace(0, len(chosen) - 1, max_frames).round().astype(int)
+            chosen = [chosen[i] for i in positions]
+        return [frames[i] for i in chosen]
+
+    ends = [s - 1 for s in starts[1:]] + [len(frames) - 1]
+    base = sorted(set(starts) | set(ends))
+    if len(base) > max_frames:
+        positions = np.linspace(0, len(base) - 1, max_frames).round().astype(int)
+        return [frames[base[i]] for i in positions]
+
+    taken = set(base)
+    changes = sorted(
+        (i for i, f in enumerate(frames) if i not in taken and f.change >= change_threshold),
+        key=lambda i: frames[i].change,
+        reverse=True,
+    )
+    chosen = base + changes[: max_frames - len(base)]
+    return [frames[i] for i in sorted(chosen)]
 
 
 def to_jpeg(image: np.ndarray, quality: int = 85) -> bytes:

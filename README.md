@@ -7,13 +7,15 @@ Turns a video into a structured report: a summary, scenes with time ranges, the 
 ## How it works
 
 1. **Sampling (OpenCV):** one frame is read every N seconds.
-2. **Scene detection:** each sampled frame gets a hue-saturation color histogram. When the Bhattacharyya distance to the previous frame passes a threshold, a new scene starts.
-3. **Key frames:** only the first and last frame of each scene are kept (so the model can see what changed inside the scene), capped at a set number and resized to 768px, so the request stays small without losing what changes.
+2. **Two kinds of change detection** on each sampled frame, compared with the previous one:
+   - **New scene:** a hue-saturation color histogram; when the Bhattacharyya distance passes a threshold, a new scene starts.
+   - **Change inside a scene:** the share of pixels whose brightness changed (on a small, blurred grayscale copy, so compression noise does not count). This catches what a histogram misses: something moving or a light switching on keeps the same colors.
+3. **Frame selection:** the first and last frame of every scene, plus the frames where something changed inside a scene (largest changes first), up to a set number, resized to 768px. Quiet frames are skipped, so the request stays small while the model can still tell *when* each change happened.
 4. **Analysis (OpenAI vision model):** the key frames are sent in order, each labeled with its timestamp. The response is constrained to a Pydantic schema (structured outputs), so the result is always valid JSON in the same shape.
 5. **Output:** a JSON report from the command line, or a Gradio web page with the key frames and the report.
 
 ```
-video ──► OpenCV sampling ──► histogram scene detection ──► key frames ──► GPT ──► JSON report
+video ──► OpenCV sampling ──► scene + change detection ──► key frames ──► GPT ──► JSON report
 ```
 
 ## Setup
@@ -52,7 +54,7 @@ python cli.py my_video.mp4 --every 2 --max-frames 10 --language English
 pytest
 ```
 
-The tests build a synthetic video with three colored scenes and check sampling, scene detection, frame selection and the request sent to the model. The API call is replaced with a fake client, so the tests need no key or network.
+The tests build synthetic videos (colored scenes, and a light that flashes inside a scene) and check sampling, scene and change detection, frame selection and the request sent to the model. The API call is replaced with a fake client, so the tests need no key or network.
 
 ## Sample video and demo recording
 
@@ -67,7 +69,7 @@ python scripts/make_gif.py            # turns the recording into docs/demo.gif
 
 | File | Purpose |
 |---|---|
-| `video_insights/frames.py` | Frame sampling, histogram scene detection, frame selection |
+| `video_insights/frames.py` | Frame sampling, scene and change detection, frame selection |
 | `video_insights/analyze.py` | Report schema and the call to the OpenAI API |
 | `cli.py` | Command-line entry point |
 | `app.py` | Gradio web interface |

@@ -48,6 +48,42 @@ def test_key_frames_are_scene_starts_and_ends(video_path):
     assert [f.timestamp for f in key] == pytest.approx([0, 1.5, 2, 3.5, 4, 5.5])
 
 
+@pytest.fixture
+def light_video_path(tmp_path):
+    """Three 3-second scenes; in the middle of the second one a small light flashes at 4.0s."""
+    path = str(tmp_path / "light.avi")
+    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), FPS, (160, 120))
+    for second in range(9):
+        for _ in range(FPS):
+            color = COLORS[second // 3]
+            frame = np.full((120, 160, 3), color, dtype=np.uint8)
+            if second == 4:
+                cv2.circle(frame, (80, 60), 12, (255, 255, 255), -1)  # one-second flash
+            writer.write(frame)
+    writer.release()
+    return path
+
+
+def test_change_inside_scene_is_measured(light_video_path):
+    frames = extract_frames(light_video_path, every_seconds=1.0)
+    changes = {f.timestamp: f.change for f in frames if not f.scene_start}
+    assert changes[4.0] > 0.005  # the light turns on
+    assert changes[1.0] == pytest.approx(0, abs=0.0005)  # nothing happened
+
+
+def test_change_frames_are_selected(light_video_path):
+    key = select_key_frames(extract_frames(light_video_path, every_seconds=1.0))
+    times = [f.timestamp for f in key]
+    assert 4.0 in times  # the flash, in the middle of the second scene
+    assert 1.0 not in times  # a quiet frame is skipped
+
+
+def test_scene_frames_win_over_changes_when_budget_is_small(light_video_path):
+    key = select_key_frames(extract_frames(light_video_path, every_seconds=1.0), max_frames=6)
+    # 6 frames fit exactly the start and end of each scene, so the flash is left out.
+    assert [f.timestamp for f in key] == pytest.approx([0, 2, 3, 5, 6, 8])
+
+
 def test_key_frames_capped(video_path):
     frames = extract_frames(video_path, every_seconds=0.5)
     for f in frames:
@@ -69,7 +105,8 @@ def test_request_has_timestamp_before_each_image(video_path):
     content = build_content(key, 6.0, "English")
     assert [c["type"] for c in content] == ["text", "image_url"] * 6 + ["text"]
     assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
-    assert content[2]["text"] == "Frame at 1.0s"
+    assert content[0]["text"] == "Frame at 0.0s (scene start)"
+    assert content[2]["text"] == "Frame at 1.0s (inside a scene)"
     assert "in English" in content[-1]["text"]
 
 

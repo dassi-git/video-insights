@@ -17,7 +17,16 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 VIDEO = ROOT / "samples" / "sample.webm"
 OUT_DIR = ROOT / "docs"
-PORT = 7860
+
+
+def free_port() -> int:
+    """A port nobody is using, so the recording never connects to an app that is already open."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+PORT = free_port()
 URL = f"http://127.0.0.1:{PORT}"
 
 

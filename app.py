@@ -37,7 +37,7 @@ with gr.Blocks(title="Video Insights") as demo:
             button = gr.Button("Analyze", variant="primary")
         with gr.Column():
             summary = gr.Textbox(label="Summary", lines=4)
-            gallery = gr.Gallery(label="Key frames (start and end of each scene)", columns=4)
+            gallery = gr.Gallery(label="Key frames (scene starts, scene ends and changes)", columns=4)
             report = gr.JSON(label="Full report")
     button.click(run, [video, every, max_frames, language], [summary, gallery, report])
 
